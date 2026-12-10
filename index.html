@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Accounting.SC</title>
+<style>
+:root{--bg:#fff;--fg:#1a1a1a;--red:#8b1a1a;--card:#f4f4f4;--line:#ccc}
+@media (prefers-color-scheme:dark){:root{--bg:#161616;--fg:#eee;--card:#222;--line:#444}}
+body{font-family:"Times New Roman",serif;background:var(--bg);color:var(--fg);max-width:960px;margin:0 auto;padding:16px}
+h1{border-bottom:3px solid var(--red);padding-bottom:6px}h2{color:var(--red)}
+.tot{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.tot div{background:var(--card);padding:10px;border-left:4px solid var(--red)}.tot b{font-size:1.4em;display:block}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+input,select,button{font:inherit;padding:7px;border:1px solid var(--line);background:var(--bg);color:var(--fg)}
+button{background:var(--red);color:#fff;border:0;cursor:pointer}button.s{background:#555}
+table{width:100%;border-collapse:collapse}td,th{border-bottom:1px solid var(--line);padding:6px;text-align:left}
+th{border-bottom:2px solid var(--red)}.err{color:#c00;min-height:1.2em}.ing{color:#1a7f37}.egr{color:#c00}
+.tbl{overflow-x:auto}
+</style></head><body>
+<h1>Accounting.SC</h1><p>Control de cuentas, ingresos y egresos · SENA · ADSO · Ficha 3186652</p>
+<div class="tot"><div>Saldo total<b id="saldo">$ 0</b></div><div>Ingresos<b id="ing">$ 0</b></div><div>Egresos<b id="egr">$ 0</b></div></div>
+
+<h2>Cuentas</h2>
+<div class="row"><input id="cn" placeholder="Nombre (ej. Caja principal)">
+<select id="ct"><option>Caja</option><option>Banco</option><option>Ahorros</option></select>
+<button id="cb" onclick="guardarCuenta()">Guardar cuenta</button><button class="s" onclick="limpiarC()">Cancelar</button></div>
+<div class="err" id="ce"></div>
+<div class="tbl"><table><thead><tr><th>Nombre</th><th>Tipo</th><th></th></tr></thead><tbody id="tc"></tbody></table></div>
+
+<h2>Movimientos</h2>
+<div class="row"><select id="mc"></select>
+<select id="mt"><option value="INGRESO">Ingreso</option><option value="EGRESO">Egreso</option></select>
+<input id="mm" type="number" placeholder="Monto (ej. 1000)"><input id="md" placeholder="Descripción">
+<button id="mb" onclick="guardarMov()">Guardar movimiento</button><button class="s" onclick="limpiarM()">Cancelar</button></div>
+<div class="err" id="me"></div>
+
+<h2>Consultas</h2>
+<div class="row"><label>Filtrar por cuenta: <select id="f" onchange="cargar()"></select></label></div>
+<div class="tbl"><table><thead><tr><th>Fecha</th><th>Cuenta</th><th>Tipo</th><th>Monto</th><th>Descripción</th><th></th></tr></thead><tbody id="tm"></tbody></table></div>
+
+<script>
+const $=id=>document.getElementById(id), fmt=n=>'$ '+Number(n).toLocaleString('es-CO');
+let editC=null, editM=null, cuentas=[], movs=[];
+async function api(url,method='GET',body){
+  const r=await fetch(url,{method,headers:{'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
+  const d=await r.json(); if(!r.ok) throw new Error(d.error); return d;}
+async function cargar(){
+  cuentas=await api('/api/cuentas'); const fv=$('f').value, mv=$('mc').value;
+  const opts=cuentas.map(c=>`<option value="${c.id}">${esc(c.nombre)}</option>`).join('');
+  $('mc').innerHTML=opts; if(mv) $('mc').value=mv;
+  $('f').innerHTML='<option value="">Todas las cuentas</option>'+opts; $('f').value=fv;
+  $('tc').innerHTML=cuentas.map(c=>`<tr><td>${esc(c.nombre)}</td><td>${c.tipo}</td><td>
+   <button class="s" onclick="editarC(${c.id})">Editar</button> <button onclick="borrarC(${c.id})">Eliminar</button></td></tr>`).join('');
+  const q=$('f').value?'?cuenta_id='+$('f').value:'';
+  movs=await api('/api/movimientos'+q);
+  $('tm').innerHTML=movs.map(m=>`<tr><td>${m.fecha}</td><td>${esc(m.cuenta)}</td><td>${m.tipo}</td>
+   <td class="${m.tipo=='INGRESO'?'ing':'egr'}">${m.tipo=='INGRESO'?'+':'-'} ${fmt(m.monto)}</td><td>${esc(m.descripcion||'')}</td><td>
+   <button class="s" onclick="editarM(${m.id})">Editar</button> <button onclick="borrarM(${m.id})">Eliminar</button></td></tr>`).join('');
+  const r=await api('/api/resumen'+q); $('saldo').textContent=fmt(r.saldo); $('ing').textContent=fmt(r.ingresos); $('egr').textContent=fmt(r.egresos);}
+function esc(s){return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
+async function guardarCuenta(){ try{ $('ce').textContent='';
+  const b={nombre:$('cn').value,tipo:$('ct').value};
+  editC?await api('/api/cuentas/'+editC,'PUT',b):await api('/api/cuentas','POST',b); limpiarC(); cargar();}catch(e){$('ce').textContent=e.message}}
+function editarC(id){const c=cuentas.find(x=>x.id==id);editC=id;$('cn').value=c.nombre;$('ct').value=c.tipo;$('cb').textContent='Actualizar cuenta'}
+function limpiarC(){editC=null;$('cn').value='';$('cb').textContent='Guardar cuenta';$('ce').textContent=''}
+async function borrarC(id){if(confirm('¿Eliminar la cuenta y todos sus movimientos?')){await api('/api/cuentas/'+id,'DELETE');cargar()}}
+async function guardarMov(){ try{ $('me').textContent='';
+  const b={cuenta_id:Number($('mc').value),tipo:$('mt').value,monto:$('mm').value,descripcion:$('md').value};
+  editM?await api('/api/movimientos/'+editM,'PUT',b):await api('/api/movimientos','POST',b); limpiarM(); cargar();}catch(e){$('me').textContent=e.message}}
+function editarM(id){const m=movs.find(x=>x.id==id);editM=id;$('mc').value=m.cuenta_id;$('mt').value=m.tipo;$('mm').value=m.monto;$('md').value=m.descripcion||'';$('mb').textContent='Actualizar movimiento'}
+function limpiarM(){editM=null;$('mm').value='';$('md').value='';$('mb').textContent='Guardar movimiento';$('me').textContent=''}
+async function borrarM(id){if(confirm('¿Eliminar este movimiento?')){await api('/api/movimientos/'+id,'DELETE');cargar()}}
+cargar();
+</script></body></html>
