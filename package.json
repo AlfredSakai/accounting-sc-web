@@ -1,0 +1,1 @@
+{"name":"accounting-sc-web","version":"2.0.0","description":"Accounting.SC - control de cuentas, ingresos y egresos (Node + Express + SQLite)","main":"server.js","engines":{"node":">=22.13"},"scripts":{"start":"node server.js","test":"node test.js"},"dependencies":{"express":"^4.21.0"}}
